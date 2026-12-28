@@ -25,7 +25,7 @@ jobs:
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --onefile --windowed --name "文件圖片萃取工具" --collect-all ttkbootstrap --collect-all fitz app.py
+          pyinstaller --noconfirm --onefile --windowed --name "文件圖片萃取工具" --collect-all ttkbootstrap --collect-all fitz image_extractor_app.py
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v4
