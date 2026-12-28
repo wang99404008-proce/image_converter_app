@@ -16,14 +16,14 @@ APP_NAME = "文件圖片網格預覽與批次萃取工具 (Pro)"
 # 莫蘭迪色系色票定義 (Morandi Palette)
 # ==================================
 COLOR_BG = "#F4F3EF"         # 整體視窗背景：溫潤燕麥灰
-COLOR_CARD = "#EAE8E2"       # 卡片/區塊背景：柔和象牙灰
+COLOR_CARD = "#FFFFFF"       # 卡片背景：柔和純白（在淺灰預覽區更立體）
 COLOR_DROP_BG = "#E3E1DA"    # 區塊背景：微深燕麥灰
 COLOR_PRIMARY = "#7D8C82"    # 主要按鈕/點綴：莫蘭迪霧綠
 COLOR_SUCCESS = "#6E8387"    # 成功/執行：莫蘭迪灰藍
 COLOR_WARN = "#C49A6C"       # 暫停/警告：莫蘭迪暖駝
 COLOR_DANGER = "#C27878"     # 停止/重置：莫蘭迪乾燥玫瑰
 COLOR_TEXT = "#4A4A4A"       # 文字顏色：柔和深灰
-COLOR_CANVAS = "#2C2F2E"     # 圖片預覽畫布：沉穩墨灰
+COLOR_CANVAS = "#E9E7E0"     # 圖片預覽區背景：清爽淺燕麥灰（取代原本黑色）
 
 # ==================================
 # 全域狀態與執行緒控制
@@ -32,12 +32,10 @@ input_file_paths = []
 output_folder_path = ""
 gallery_items = []
 
-# 控制旗標
 pause_event = threading.Event()
-pause_event.set()  # set = 執行中, clear = 暫停中
+pause_event.set()
 stop_flag = False
 is_working = False
-active_task = ""   # "scan" 或 "save"
 
 ui_queue = queue.Queue()
 
@@ -93,16 +91,33 @@ def request_stop():
     if not is_working:
         return
     stop_flag = True
-    pause_event.set()  # 若處於暫停狀態，先喚醒執行緒讓它結束
+    pause_event.set()
     status_label.config(text="正在停止作業...")
 
 def wait_if_paused():
-    """在迴圈中檢查暫停與停止旗標"""
     while not pause_event.is_set():
         if stop_flag:
             return False
         threading.Event().wait(0.1)
     return not stop_flag
+
+# ==================================
+# 預覽區空白提示管理
+# ==================================
+def show_empty_preview_hint():
+    for widget in grid_container.winfo_children():
+        widget.destroy()
+    hint_label = tk.Label(
+        grid_container,
+        text="🖼️ 圖片預覽區\n\n請先點擊上方「選擇多個檔案」，再按「開始萃取預覽」",
+        font=("Microsoft JhengHei UI", 12),
+        bg=COLOR_CANVAS,
+        fg="#7A7E7B",
+        justify="center",
+        pady=140,
+        padx=240
+    )
+    hint_label.grid(row=0, column=0, padx=20, pady=20)
 
 # ==================================
 # 檔案與路徑設定處理
@@ -166,9 +181,8 @@ def on_output_mode_change():
 
 def clear_gallery():
     global gallery_items
-    for widget in grid_container.winfo_children():
-        widget.destroy()
     gallery_items.clear()
+    show_empty_preview_hint()
     count_label.config(text="共 0 張圖片 (已勾選: 0)")
     status_label.config(text="待命中")
     progress['value'] = 0
@@ -186,7 +200,7 @@ def reset_app():
     path_display_box.delete("1.0", tk.END)
     path_display_box.config(state="disabled")
 
-    batch_name_entry.delete(0, tk.END)
+    rename_entry.delete(0, tk.END)
     output_mode_var.set("ok_folder")
     on_output_mode_change()
     clear_gallery()
@@ -236,7 +250,7 @@ def scan_worker():
                         if f.startswith(('word/media/', 'ppt/media/')) and os.path.basename(f)
                     ]
                     media_files.sort()
-                    for m_idx, file_info in enumerate(media_files):
+                    for file_info in media_files:
                         if not wait_if_paused():
                             safe_ui(status_label.config, text="已停止萃取作業")
                             safe_ui(update_control_buttons, False)
@@ -303,7 +317,6 @@ def scan_worker():
             safe_ui(update_control_buttons, False)
             return
 
-        # 交給主執行緒建立預覽網格
         safe_ui(render_gallery, extracted_raw)
 
     except Exception as e:
@@ -313,6 +326,9 @@ def scan_worker():
 
 def render_gallery(extracted_raw):
     global gallery_items
+    for widget in grid_container.winfo_children():
+        widget.destroy()
+
     COLUMNS = 4
     total_raw = len(extracted_raw)
 
@@ -321,7 +337,7 @@ def render_gallery(extracted_raw):
         row = idx // COLUMNS
         col = idx % COLUMNS
 
-        card = tk.Frame(grid_container, bg=COLOR_CARD, bd=1, relief="solid", padx=4, pady=4)
+        card = tk.Frame(grid_container, bg=COLOR_CARD, bd=1, relief="solid", padx=6, pady=6)
         card.grid(row=row, column=col, padx=8, pady=8, sticky="nsew")
 
         img_lbl = tk.Label(card, image=photo_thumb, bg=COLOR_CARD)
@@ -350,7 +366,7 @@ def render_gallery(extracted_raw):
             textvariable=name_var,
             font=("Microsoft JhengHei UI", 9),
             width=22,
-            bg="#FFFFFF",
+            bg="#FAF9F5",
             fg=COLOR_TEXT,
             relief="solid",
             bd=1
@@ -382,7 +398,7 @@ def render_gallery(extracted_raw):
     update_control_buttons(False)
 
 # ==================================
-# 選取與批次改名功能
+# 選取與改名功能（支援整批與單一）
 # ==================================
 def select_all():
     for item in gallery_items:
@@ -398,10 +414,10 @@ def update_check_count():
     selected_count = sum(1 for item in gallery_items if item['var'].get())
     count_label.config(text=f"共 {len(gallery_items)} 張圖片 (已勾選: {selected_count})")
 
-def apply_batch_rename():
-    prefix = batch_name_entry.get().strip()
-    if not prefix:
-        messagebox.showwarning("提醒", "請先輸入整批改名的名稱（例如：總資料）！")
+def apply_rename():
+    new_name = rename_entry.get().strip()
+    if not new_name:
+        messagebox.showwarning("提醒", "請先輸入要修改的檔名（例如：總資料）！")
         return
 
     selected = [item for item in gallery_items if item['var'].get()]
@@ -409,13 +425,22 @@ def apply_batch_rename():
         messagebox.showwarning("提醒", "目前沒有勾選任何圖片可套用改名！")
         return
 
-    # 依數量自動決定補零位數，至少兩碼 (01, 02...)
-    pad_width = max(2, len(str(len(selected))))
-    for idx, item in enumerate(selected, 1):
-        new_stem = f"{prefix}{str(idx).zfill(pad_width)}"
-        item['name_var'].set(new_stem)
-
-    status_label.config(text=f"已將 {len(selected)} 張已勾選圖片重新命名為「{prefix}01」起...")
+    mode = rename_mode_var.get()
+    if mode == "single":
+        # 單一改名：將所選圖片名稱直接改為輸入的名稱（不自動加 01；若多張同檔名，輸出時會自動加 _1, _2 防覆蓋）
+        if len(selected) > 1:
+            if not messagebox.askyesno("確認單一改名", f"您目前勾選了 {len(selected)} 張圖片，確定要將它們全部改成相同的名稱「{new_name}」嗎？\n（輸出時若有重複會自動加上 _1、_2）"):
+                return
+        for item in selected:
+            item['name_var'].set(new_name)
+        status_label.config(text=f"已套用單一名稱「{new_name}」至 {len(selected)} 張已勾選圖片。")
+    else:
+        # 整批改名：自動依序編號 (01, 02...)
+        pad_width = max(2, len(str(len(selected))))
+        for idx, item in enumerate(selected, 1):
+            new_stem = f"{new_name}{str(idx).zfill(pad_width)}"
+            item['name_var'].set(new_stem)
+        status_label.config(text=f"已將 {len(selected)} 張已勾選圖片重新命名為「{new_name}01」起...")
 
 # ==================================
 # 輸出圖片（背景執行緒）
@@ -473,14 +498,12 @@ def save_worker(selected, mode, custom_dir, fmt_choice, quality_val, scale_choic
                 safe_ui(update_control_buttons, False)
                 return
 
-            # 決定輸出資料夾
             if mode == "ok_folder":
                 target_dir = os.path.join(item['source_dir'], "OK")
             else:
                 target_dir = custom_dir
             os.makedirs(target_dir, exist_ok=True)
 
-            # 決定副檔名
             if fmt_choice == "保持原格式":
                 out_ext = item['orig_ext'] if item['orig_ext'] in ['.png', '.jpg', '.jpeg', '.webp', '.bmp'] else '.png'
             else:
@@ -493,7 +516,6 @@ def save_worker(selected, mode, custom_dir, fmt_choice, quality_val, scale_choic
                 target_path = os.path.join(target_dir, f"{stem}_{counter}{out_ext}")
                 counter += 1
 
-            # 影像處理（縮放 / 轉檔 / 畫質）
             img = Image.open(io.BytesIO(item['bytes']))
             if scale_choice != "原始尺寸 (100%)":
                 ratio = int(scale_choice.split("%")[0].split("(")[-1]) / 100.0
@@ -529,7 +551,7 @@ def save_worker(selected, mode, custom_dir, fmt_choice, quality_val, scale_choic
 # ==================================
 # UI 介面設計
 # ==================================
-window = tb.Window(title=APP_NAME, themename="cosmo", size=(1020, 960))
+window = tb.Window(title=APP_NAME, themename="cosmo", size=(1060, 960))
 window.configure(bg=COLOR_BG)
 window.resizable(True, True)
 
@@ -542,7 +564,7 @@ title_label = tk.Label(
 )
 title_label.pack(pady=6)
 
-# 1. 檔案來源與執行控制區
+# 1. 檔案來源與執行控制區（紅色區域：所有按鈕文字皆維持白色）
 drop_frame = tk.LabelFrame(
     window,
     text=" 📁 檔案來源設定（支援多選 PDF / DOCX / PPTX） ",
@@ -557,25 +579,53 @@ drop_frame.pack(fill=tk.X, padx=20, pady=4)
 top_btn_frame = tk.Frame(drop_frame, bg=COLOR_DROP_BG)
 top_btn_frame.pack(fill=tk.X, pady=2)
 
-file_btn = tk.Button(top_btn_frame, text="📁 選擇多個檔案", bg=COLOR_CARD, fg=COLOR_TEXT, font=("Microsoft JhengHei UI", 10), relief="groove", command=choose_files, width=16)
+file_btn = tk.Button(
+    top_btn_frame, text="📁 選擇多個檔案",
+    bg=COLOR_CARD, fg=COLOR_TEXT, font=("Microsoft JhengHei UI", 10),
+    relief="groove", command=choose_files, width=16
+)
 file_btn.pack(side=tk.LEFT, padx=3)
 
-scan_btn = tk.Button(top_btn_frame, text="🚀 開始萃取預覽", bg=COLOR_PRIMARY, fg="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", command=start_scan_thread, width=16)
+scan_btn = tk.Button(
+    top_btn_frame, text="🚀 開始萃取預覽",
+    bg=COLOR_PRIMARY, fg="#FFFFFF", disabledforeground="#FFFFFF",
+    activebackground="#6B7970", activeforeground="#FFFFFF",
+    font=("Microsoft JhengHei UI", 10, "bold"),
+    relief="flat", command=start_scan_thread, width=16
+)
 scan_btn.pack(side=tk.LEFT, padx=3)
 
-pause_btn = tk.Button(top_btn_frame, text="⏸ 暫停", bg=COLOR_WARN, fg="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", command=toggle_pause, width=10, state="disabled")
+pause_btn = tk.Button(
+    top_btn_frame, text="⏸ 暫停",
+    bg=COLOR_WARN, fg="#FFFFFF", disabledforeground="#FFFFFF",
+    activebackground="#B0875B", activeforeground="#FFFFFF",
+    font=("Microsoft JhengHei UI", 10, "bold"),
+    relief="flat", command=toggle_pause, width=10, state="disabled"
+)
 pause_btn.pack(side=tk.LEFT, padx=3)
 
-stop_btn = tk.Button(top_btn_frame, text="⏹ 停止/取消", bg=COLOR_DANGER, fg="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", command=request_stop, width=12, state="disabled")
+stop_btn = tk.Button(
+    top_btn_frame, text="⏹ 停止/取消",
+    bg=COLOR_DANGER, fg="#FFFFFF", disabledforeground="#FFFFFF",
+    activebackground="#AE6666", activeforeground="#FFFFFF",
+    font=("Microsoft JhengHei UI", 10, "bold"),
+    relief="flat", command=request_stop, width=12, state="disabled"
+)
 stop_btn.pack(side=tk.LEFT, padx=3)
 
-reset_btn = tk.Button(top_btn_frame, text="🗑️ 全部重置", bg="#8C8C8C", fg="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", command=reset_app, width=12)
+reset_btn = tk.Button(
+    top_btn_frame, text="🗑️ 全部重置",
+    bg="#8C8C8C", fg="#FFFFFF", disabledforeground="#FFFFFF",
+    activebackground="#787878", activeforeground="#FFFFFF",
+    font=("Microsoft JhengHei UI", 10, "bold"),
+    relief="flat", command=reset_app, width=12
+)
 reset_btn.pack(side=tk.RIGHT, padx=3)
 
 source_label = tk.Label(drop_frame, text="尚未選擇來源檔案", font=("Microsoft JhengHei UI", 9, "bold"), bg=COLOR_DROP_BG, fg="#5A6560")
 source_label.pack(anchor="w", padx=5, pady=(4, 2))
 
-path_display_box = Text(drop_frame, height=3, font=("Consolas", 9), state="disabled", bg=COLOR_CARD, fg=COLOR_TEXT, bd=1, relief="solid")
+path_display_box = Text(drop_frame, height=3, font=("Microsoft JhengHei UI", 9), state="disabled", bg="#FAF9F5", fg=COLOR_TEXT, bd=1, relief="solid")
 path_display_box.pack(fill=tk.X, pady=2)
 
 status_label = tk.Label(window, text="待命中", font=("Microsoft JhengHei UI", 10, "bold"), bg=COLOR_BG, fg=COLOR_SUCCESS)
@@ -584,33 +634,50 @@ status_label.pack(pady=1)
 progress = tb.Progressbar(window, length=960, mode="determinate", bootstyle="secondary")
 progress.pack(fill=tk.X, padx=20, pady=2)
 
-# 工具列：全選、整批取消、整批重新命名
+# 工具列（橘色區域：支援整批改名 + 單一改名）
 toolbar = tk.Frame(window, bg=COLOR_BG)
 toolbar.pack(fill=tk.X, padx=20, pady=4)
 
-select_all_btn = tk.Button(toolbar, text="全選", bg=COLOR_CARD, fg=COLOR_TEXT, relief="groove", command=select_all, width=8)
-select_all_btn.pack(side=tk.LEFT, padx=3)
+select_all_btn = tk.Button(toolbar, text="全選", bg=COLOR_CARD, fg=COLOR_TEXT, relief="groove", command=select_all, width=7)
+select_all_btn.pack(side=tk.LEFT, padx=2)
 
-deselect_all_btn = tk.Button(toolbar, text="整批取消選取", bg=COLOR_CARD, fg=COLOR_TEXT, relief="groove", command=deselect_all, width=12)
-deselect_all_btn.pack(side=tk.LEFT, padx=3)
+deselect_all_btn = tk.Button(toolbar, text="整批取消選取", bg=COLOR_CARD, fg=COLOR_TEXT, relief="groove", command=deselect_all, width=11)
+deselect_all_btn.pack(side=tk.LEFT, padx=2)
 
-clear_grid_btn = tk.Button(toolbar, text="清除預覽", bg=COLOR_CARD, fg="#A94442", relief="groove", command=clear_gallery, width=10)
-clear_grid_btn.pack(side=tk.LEFT, padx=3)
+clear_grid_btn = tk.Button(toolbar, text="清除預覽", bg=COLOR_CARD, fg="#A94442", relief="groove", command=clear_gallery, width=9)
+clear_grid_btn.pack(side=tk.LEFT, padx=2)
 
-tk.Label(toolbar, text="│ 整批改名：", bg=COLOR_BG, fg=COLOR_TEXT, font=("Microsoft JhengHei UI", 9, "bold")).pack(side=tk.LEFT, padx=(10, 2))
-batch_name_entry = tk.Entry(toolbar, width=18, font=("Microsoft JhengHei UI", 9))
-batch_name_entry.pack(side=tk.LEFT, padx=2)
-batch_rename_btn = tk.Button(toolbar, text="套用 (如:總資料01)", bg=COLOR_PRIMARY, fg="#FFFFFF", relief="flat", command=apply_batch_rename, font=("Microsoft JhengHei UI", 9))
-batch_rename_btn.pack(side=tk.LEFT, padx=4)
+tk.Label(toolbar, text="│", bg=COLOR_BG, fg="#B0B0B0", font=("Microsoft JhengHei UI", 10)).pack(side=tk.LEFT, padx=6)
+
+rename_mode_var = tk.StringVar(value="batch")
+rb_batch = tk.Radiobutton(toolbar, text="整批改名(01,02...)", variable=rename_mode_var, value="batch", bg=COLOR_BG, fg=COLOR_TEXT, font=("Microsoft JhengHei UI", 9))
+rb_batch.pack(side=tk.LEFT, padx=2)
+
+rb_single = tk.Radiobutton(toolbar, text="單一改名", variable=rename_mode_var, value="single", bg=COLOR_BG, fg=COLOR_TEXT, font=("Microsoft JhengHei UI", 9))
+rb_single.pack(side=tk.LEFT, padx=2)
+
+rename_entry = tk.Entry(toolbar, width=16, font=("Microsoft JhengHei UI", 9))
+rename_entry.pack(side=tk.LEFT, padx=4)
+
+apply_rename_btn = tk.Button(toolbar, text="套用檔名", bg=COLOR_PRIMARY, fg="#FFFFFF", relief="flat", command=apply_rename, font=("Microsoft JhengHei UI", 9, "bold"), width=9)
+apply_rename_btn.pack(side=tk.LEFT, padx=2)
 
 count_label = tk.Label(toolbar, text="共 0 張圖片 (已勾選: 0)", font=("Microsoft JhengHei UI", 10, "bold"), bg=COLOR_BG, fg=COLOR_TEXT)
 count_label.pack(side=tk.RIGHT, padx=5)
 
-# 2. 中間可滾動的網格相簿檢視區
-gallery_outer_frame = tk.Frame(window, bg=COLOR_BG)
+# 2. 中間可滾動的淺色網格預覽區（取代原本黑色區域）
+gallery_outer_frame = tk.LabelFrame(
+    window,
+    text=" 圖片預覽區 ",
+    bg=COLOR_BG,
+    fg="#5A615D",
+    font=("Microsoft JhengHei UI", 9, "bold"),
+    padx=4,
+    pady=4
+)
 gallery_outer_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=4)
 
-canvas = Canvas(gallery_outer_frame, bg=COLOR_CANVAS, highlightthickness=0)
+canvas = Canvas(gallery_outer_frame, bg=COLOR_CANVAS, highlightthickness=1, highlightbackground="#C8C6BE")
 scrollbar = Scrollbar(gallery_outer_frame, orient="vertical", command=canvas.yview)
 
 grid_container = tk.Frame(canvas, bg=COLOR_CANVAS)
@@ -629,7 +696,9 @@ canvas.bind_all("<MouseWheel>", _on_mousewheel)
 canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
-# 3. 下方輸出格式、畫質、位置設定區
+show_empty_preview_hint()
+
+# 3. 下方輸出格式、畫質、位置設定區（綠色區域：改為微軟正黑體）
 bottom_frame = tk.LabelFrame(
     window,
     text=" 💾 輸出格式、畫質與位置設定 ",
@@ -672,10 +741,15 @@ rb_custom.pack(side=tk.LEFT, padx=(0, 8))
 folder_btn = tk.Button(out_mode_frame, text="📁 瀏覽資料夾", bg=COLOR_CARD, fg=COLOR_TEXT, font=("Microsoft JhengHei UI", 9), relief="groove", command=choose_output_folder, state="disabled")
 folder_btn.pack(side=tk.LEFT, padx=4)
 
-save_btn = tk.Button(out_mode_frame, text="💾 開始輸出已勾選圖片", bg=COLOR_SUCCESS, fg="#FFFFFF", font=("Microsoft JhengHei UI", 10, "bold"), relief="flat", command=start_save_thread, width=24)
+save_btn = tk.Button(
+    out_mode_frame, text="💾 開始輸出已勾選圖片",
+    bg=COLOR_SUCCESS, fg="#FFFFFF", disabledforeground="#FFFFFF",
+    font=("Microsoft JhengHei UI", 10, "bold"),
+    relief="flat", command=start_save_thread, width=24
+)
 save_btn.pack(side=tk.RIGHT, padx=4)
 
-output_path_box = Text(bottom_frame, height=2, font=("Consolas", 9), state="disabled", bg=COLOR_CARD, fg=COLOR_TEXT, bd=1, relief="solid")
+output_path_box = Text(bottom_frame, height=2, font=("Microsoft JhengHei UI", 10), state="disabled", bg="#FAF9F5", fg=COLOR_TEXT, bd=1, relief="solid")
 output_path_box.pack(fill=tk.X, pady=2)
 on_output_mode_change()
 
