@@ -1,4 +1,4 @@
-PyMuPDF
-Pillow
+pymupdf
 ttkbootstrap
+pillow
 pyinstaller
